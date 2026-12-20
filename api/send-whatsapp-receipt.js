@@ -1,14 +1,24 @@
+import crypto from "crypto";
 import PDFDocument from "pdfkit";
 import QRCode from "qrcode";
 
 const GRAPH_VERSION = process.env.WA_GRAPH_VERSION || "v27.0";
 const PHONE_NUMBER_ID = process.env.WA_PHONE_NUMBER_ID;
 const ACCESS_TOKEN = process.env.WA_ACCESS_TOKEN;
+const API_KEY = process.env.NTHAWI_API_KEY;
 
 function setCorsHeaders(res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-api-key");
+}
+
+function isValidApiKey(providedKey) {
+  if (!API_KEY || typeof providedKey !== "string") return false;
+  const providedBuf = Buffer.from(providedKey);
+  const expectedBuf = Buffer.from(API_KEY);
+  if (providedBuf.length !== expectedBuf.length) return false;
+  return crypto.timingSafeEqual(providedBuf, expectedBuf);
 }
 
 function normalizePhone(rawPhone, defaultCountryCode = "260") {
@@ -234,9 +244,17 @@ export default async function handler(req, res) {
       ok: true,
       service: "nthawi-whatsapp-api",
       configured: Boolean(PHONE_NUMBER_ID && ACCESS_TOKEN),
+      apiKeyProtected: Boolean(API_KEY),
     });
   }
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+
+  if (!API_KEY) {
+    return res.status(500).json({ error: "Server API key is not configured" });
+  }
+  if (!isValidApiKey(req.headers["x-api-key"])) {
+    return res.status(401).json({ error: "Unauthorized: invalid or missing x-api-key" });
+  }
 
   try {
     const { customerPhone, tenant, sale, tax } = req.body || {};
